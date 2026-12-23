@@ -1,0 +1,206 @@
+{% extends "base.html" %}
+
+{% block title %}Transactions — SpendFlow Expense Tracker{% endblock %}
+{% block page_title %}All Transactions{% endblock %}
+{% block page_subtitle %}Search, filter, sort, edit, or delete your expense records{% endblock %}
+
+{% block topbar_actions %}
+<div class="topbar-btn-group">
+    <a href="{{ url_for('export_csv', **filters) }}" class="btn btn-secondary btn-sm">
+        <i data-lucide="download"></i>
+        <span>Export CSV</span>
+    </a>
+    <a href="{{ url_for('add_expense') }}" class="btn btn-primary btn-sm">
+        <i data-lucide="plus"></i>
+        <span>Add Expense</span>
+    </a>
+</div>
+{% endblock %}
+
+{% block content %}
+<!-- Filters & Search Toolbar -->
+<section class="card filter-card" aria-label="Filter and search transactions">
+    <form method="GET" action="{{ url_for('transactions') }}" id="filterForm" class="filter-form">
+        <div class="filter-search-group">
+            <label for="searchInput" class="sr-only">Search transactions</label>
+            <div class="input-with-icon">
+                <i data-lucide="search" class="field-icon"></i>
+                <input type="text"
+                       id="searchInput"
+                       name="q"
+                       class="form-input"
+                       value="{{ filters.q }}"
+                       placeholder="Search title, notes, or payment...">
+            </div>
+        </div>
+
+        <div class="filter-controls">
+            <div class="filter-field">
+                <label for="categoryFilter" class="filter-label">Category</label>
+                <select id="categoryFilter" name="category" class="form-select">
+                    <option value="">All Categories</option>
+                    {% for cat in CATEGORIES %}
+                    <option value="{{ cat }}" {% if filters.category == cat %}selected{% endif %}>{{ cat }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="filter-field">
+                <label for="startDateFilter" class="filter-label">From Date</label>
+                <input type="date" id="startDateFilter" name="start_date" class="form-input" value="{{ filters.start_date }}">
+            </div>
+
+            <div class="filter-field">
+                <label for="endDateFilter" class="filter-label">To Date</label>
+                <input type="date" id="endDateFilter" name="end_date" class="form-input" value="{{ filters.end_date }}">
+            </div>
+
+            <div class="filter-field">
+                <label for="sortFilter" class="filter-label">Sort By</label>
+                <select id="sortFilter" name="sort" class="form-select">
+                    <option value="date_desc" {% if filters.sort == 'date_desc' %}selected{% endif %}>Date: Newest First</option>
+                    <option value="date_asc" {% if filters.sort == 'date_asc' %}selected{% endif %}>Date: Oldest First</option>
+                    <option value="amount_desc" {% if filters.sort == 'amount_desc' %}selected{% endif %}>Amount: High to Low</option>
+                    <option value="amount_asc" {% if filters.sort == 'amount_asc' %}selected{% endif %}>Amount: Low to High</option>
+                </select>
+            </div>
+
+            <div class="filter-buttons">
+                <button type="submit" class="btn btn-primary">
+                    <i data-lucide="filter"></i>
+                    <span>Apply</span>
+                </button>
+                {% if has_filters or filters.sort != 'date_desc' %}
+                <a href="{{ url_for('transactions') }}" class="btn btn-ghost">
+                    <i data-lucide="rotate-ccw"></i>
+                    <span>Reset</span>
+                </a>
+                {% endif %}
+            </div>
+        </div>
+    </form>
+</section>
+
+<!-- Summary Strip -->
+<section class="summary-strip">
+    <div class="summary-strip-item">
+        <i data-lucide="list"></i>
+        <span>Showing <strong>{{ expenses | length }}</strong> transaction{{ '' if (expenses | length) == 1 else 's' }}</span>
+        {% if has_filters %}
+        <span class="filter-active-badge">Filtered</span>
+        {% endif %}
+    </div>
+    <div class="summary-strip-item">
+        <span>Total shown:</span>
+        <strong class="text-expense summary-total">{{ filtered_total | inr }}</strong>
+    </div>
+</section>
+
+<!-- Transactions Table -->
+<section class="card table-card">
+    {% if expenses %}
+    <div class="table-responsive">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Title</th>
+                    <th>Category</th>
+                    <th>
+                        <a href="{{ url_for('transactions', q=filters.q, category=filters.category, start_date=filters.start_date, end_date=filters.end_date, sort='date_asc' if filters.sort == 'date_desc' else 'date_desc') }}"
+                           class="sort-link">
+                            Date
+                            <i data-lucide="{{ 'chevron-up' if filters.sort == 'date_asc' else ('chevron-down' if filters.sort == 'date_desc' else 'chevrons-up-down') }}"></i>
+                        </a>
+                    </th>
+                    <th>Payment Method</th>
+                    <th class="text-right">
+                        <a href="{{ url_for('transactions', q=filters.q, category=filters.category, start_date=filters.start_date, end_date=filters.end_date, sort='amount_asc' if filters.sort == 'amount_desc' else 'amount_desc') }}"
+                           class="sort-link sort-link-right">
+                            Amount
+                            <i data-lucide="{{ 'chevron-up' if filters.sort == 'amount_asc' else ('chevron-down' if filters.sort == 'amount_desc' else 'chevrons-up-down') }}"></i>
+                        </a>
+                    </th>
+                    <th class="text-right">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for tx in expenses %}
+                {% set cat_meta = CATEGORY_META.get(tx.category, CATEGORY_META['Others']) %}
+                {% set pay_icon = PAYMENT_ICONS.get(tx.payment_method, 'credit-card') %}
+                <tr>
+                    <td>
+                        <div class="tx-cell">
+                            <span class="tx-icon" style="background: {{ cat_meta.bg }}; color: {{ cat_meta.text }};">
+                                <i data-lucide="{{ cat_meta.icon }}"></i>
+                            </span>
+                            <div class="tx-details">
+                                <span class="tx-title">{{ tx.title }}</span>
+                                {% if tx.notes %}
+                                <span class="tx-note">{{ tx.notes }}</span>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </td>
+                    <td>
+                        <span class="category-badge" style="background: {{ cat_meta.bg }}; color: {{ cat_meta.text }};">
+                            {{ tx.category }}
+                        </span>
+                    </td>
+                    <td class="cell-muted">{{ tx.date | pretty_date }}</td>
+                    <td>
+                        <span class="payment-pill">
+                            <i data-lucide="{{ pay_icon }}"></i>
+                            {{ tx.payment_method }}
+                        </span>
+                    </td>
+                    <td class="text-right">
+                        <span class="amount-expense">-{{ tx.amount | inr }}</span>
+                    </td>
+                    <td class="text-right">
+                        <div class="row-actions">
+                            <button type="button"
+                                    class="action-btn action-edit"
+                                    title="Edit expense"
+                                    aria-label="Edit {{ tx.title }}"
+                                    data-edit-id="{{ tx.id }}">
+                                <i data-lucide="pencil"></i>
+                            </button>
+                            <button type="button"
+                                    class="action-btn action-delete"
+                                    title="Delete expense"
+                                    aria-label="Delete {{ tx.title }}"
+                                    data-delete-id="{{ tx.id }}"
+                                    data-delete-title="{{ tx.title }}"
+                                    data-delete-amount="{{ tx.amount | inr }}">
+                                <i data-lucide="trash-2"></i>
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <span class="empty-state-icon">
+            <i data-lucide="search-x"></i>
+        </span>
+        <h3>No matching transactions found</h3>
+        {% if has_filters %}
+        <p>Try adjusting your search keywords, category, or date range.</p>
+        <a href="{{ url_for('transactions') }}" class="btn btn-secondary">
+            <i data-lucide="rotate-ccw"></i>
+            <span>Clear All Filters</span>
+        </a>
+        {% else %}
+        <p>Start building your expense log by adding your first transaction.</p>
+        <a href="{{ url_for('add_expense') }}" class="btn btn-primary">
+            <i data-lucide="plus"></i>
+            <span>Add Expense</span>
+        </a>
+        {% endif %}
+    </div>
+    {% endif %}
+</section>
+{% endblock %}

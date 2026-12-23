@@ -1,0 +1,333 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard — SpendFlow Expense Tracker{% endblock %}
+{% block page_title %}Financial Dashboard{% endblock %}
+{% block page_subtitle %}Overview of your expenses for {{ current_month_label }}{% endblock %}
+
+{% block head_scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" defer></script>
+{% endblock %}
+
+{% block content %}
+<!-- KPI Summary Cards -->
+<section class="kpi-grid" aria-label="Key expense metrics">
+    <!-- 1. Total Expenses -->
+    <article class="kpi-card">
+        <div class="kpi-header">
+            <span class="kpi-label">Total Expenses</span>
+            <span class="kpi-icon kpi-icon-red">
+                <i data-lucide="wallet"></i>
+            </span>
+        </div>
+        <p class="kpi-value text-expense">{{ total_expenses | inr }}</p>
+        <div class="kpi-footer">
+            <span class="kpi-meta">All-time tracked spending</span>
+        </div>
+    </article>
+
+    <!-- 2. Current Month Expenses -->
+    <article class="kpi-card">
+        <div class="kpi-header">
+            <span class="kpi-label">Current Month</span>
+            <span class="kpi-icon kpi-icon-blue">
+                <i data-lucide="calendar-days"></i>
+            </span>
+        </div>
+        <p class="kpi-value">{{ month_expenses | inr }}</p>
+        <div class="kpi-footer">
+            {% if mom_change_pct is not none %}
+                {% if mom_change_pct <= 0 %}
+                <span class="trend-pill trend-good">
+                    <i data-lucide="arrow-down-right"></i>
+                    {{ mom_change_pct | abs }}% vs last month
+                </span>
+                {% else %}
+                <span class="trend-pill trend-bad">
+                    <i data-lucide="arrow-up-right"></i>
+                    {{ mom_change_pct }}% vs last month
+                </span>
+                {% endif %}
+            {% else %}
+                <span class="kpi-meta">{{ current_month_label }}</span>
+            {% endif %}
+        </div>
+    </article>
+
+    <!-- 3. Total Transactions -->
+    <article class="kpi-card">
+        <div class="kpi-header">
+            <span class="kpi-label">Total Transactions</span>
+            <span class="kpi-icon kpi-icon-green">
+                <i data-lucide="receipt-text"></i>
+            </span>
+        </div>
+        <p class="kpi-value">{{ total_transactions }}</p>
+        <div class="kpi-footer">
+            <span class="kpi-meta">
+                <strong>{{ month_count }}</strong> recorded this month
+            </span>
+        </div>
+    </article>
+
+    <!-- 4. Highest Spending Category -->
+    {% set top_meta = CATEGORY_META.get(top_category.name, CATEGORY_META['Others']) %}
+    <article class="kpi-card">
+        <div class="kpi-header">
+            <span class="kpi-label">Highest Category</span>
+            <span class="kpi-icon" style="background: {{ top_meta.bg }}; color: {{ top_meta.text }};">
+                <i data-lucide="{{ top_meta.icon }}"></i>
+            </span>
+        </div>
+        <p class="kpi-value kpi-value-text">{{ top_category.name }}</p>
+        <div class="kpi-footer">
+            {% if top_category.total > 0 %}
+            <span class="kpi-meta">
+                <strong>{{ top_category.total | inr }}</strong> &bull; {{ top_category.share }}% of total
+            </span>
+            {% else %}
+            <span class="kpi-meta">No expenses recorded yet</span>
+            {% endif %}
+        </div>
+    </article>
+</section>
+
+<!-- Monthly Budget Indicator Bar -->
+<section class="card budget-card" aria-label="Monthly budget progress">
+    <div class="budget-top">
+        <div class="budget-info">
+            <span class="budget-badge {% if budget_remaining >= 0 %}budget-badge-good{% else %}budget-badge-bad{% endif %}">
+                <i data-lucide="{{ 'shield-check' if budget_remaining >= 0 else 'alert-triangle' }}"></i>
+                {% if budget_remaining >= 0 %}
+                    On Track
+                {% else %}
+                    Budget Exceeded
+                {% endif %}
+            </span>
+            <h2 class="budget-title">{{ current_month_label }} Budget</h2>
+            <p class="budget-sub">
+                {% if budget_remaining >= 0 %}
+                    You have <strong class="text-income">{{ budget_remaining | inr }}</strong> remaining out of {{ monthly_budget | inr }}
+                {% else %}
+                    You have exceeded your {{ monthly_budget | inr }} budget by <strong class="text-expense">{{ (budget_remaining | abs) | inr }}</strong>
+                {% endif %}
+            </p>
+        </div>
+
+        <div class="budget-actions">
+            <span class="budget-pct {% if budget_remaining >= 0 %}text-income{% else %}text-expense{% endif %}">
+                {{ budget_raw_pct }}% used
+            </span>
+            <button type="button" class="btn btn-secondary btn-sm" id="openBudgetModalBtn">
+                <i data-lucide="sliders-horizontal"></i>
+                <span>Edit Budget</span>
+            </button>
+        </div>
+    </div>
+
+    <div class="progress-track" role="progressbar" aria-valuenow="{{ budget_pct }}" aria-valuemin="0" aria-valuemax="100">
+        <div class="progress-fill {% if budget_remaining >= 0 %}progress-good{% else %}progress-bad{% endif %}"
+             style="width: {{ budget_pct }}%;"></div>
+    </div>
+</section>
+
+<!-- Charts Row -->
+<section class="charts-grid" aria-label="Expense analytics charts">
+    <!-- Monthly Spending Bar Chart -->
+    <article class="card chart-card chart-card-wide">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">Monthly Spending Trend</h2>
+                <p class="card-subtitle">Total expenses across the last 6 months</p>
+            </div>
+            <span class="subtle-pill">
+                <i data-lucide="bar-chart-3"></i>
+                INR (₹)
+            </span>
+        </div>
+        <div class="chart-canvas-wrap chart-bar-wrap">
+            <canvas id="monthlyBarChart"></canvas>
+            <div class="empty-chart" id="monthlyChartEmpty" hidden>
+                <i data-lucide="bar-chart-2"></i>
+                <p>No monthly data available yet.</p>
+            </div>
+        </div>
+    </article>
+
+    <!-- Category-wise Doughnut Chart -->
+    <article class="card chart-card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">Category Breakdown</h2>
+                <p class="card-subtitle" id="categoryChartSubtitle">Spending share this month</p>
+            </div>
+            <div class="segmented-control" role="group" aria-label="Category chart period">
+                <button type="button" class="segment-btn active" data-chart-scope="month">Month</button>
+                <button type="button" class="segment-btn" data-chart-scope="all">All</button>
+            </div>
+        </div>
+
+        <div class="doughnut-layout">
+            <div class="chart-canvas-wrap chart-doughnut-wrap">
+                <canvas id="categoryDoughnutChart"></canvas>
+                <div class="doughnut-center" id="doughnutCenter">
+                    <span class="doughnut-center-label">Total</span>
+                    <span class="doughnut-center-value" id="doughnutTotalText">{{ chart_data.categories.total | inr }}</span>
+                </div>
+                <div class="empty-chart" id="categoryChartEmpty" hidden>
+                    <i data-lucide="pie-chart"></i>
+                    <p>No expenses in this period.</p>
+                </div>
+            </div>
+            <ul class="category-legend" id="categoryLegend"></ul>
+        </div>
+    </article>
+</section>
+
+<!-- Recent Transactions Section -->
+<section class="card table-card" aria-label="Recent transactions">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">Recent Transactions</h2>
+            <p class="card-subtitle">Your latest 6 recorded expenses</p>
+        </div>
+        <a href="{{ url_for('transactions') }}" class="btn btn-secondary btn-sm">
+            <span>View All</span>
+            <i data-lucide="arrow-right"></i>
+        </a>
+    </div>
+
+    {% if recent_transactions %}
+    <div class="table-responsive">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Expense</th>
+                    <th>Category</th>
+                    <th>Date</th>
+                    <th>Payment</th>
+                    <th class="text-right">Amount</th>
+                    <th class="text-right">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for tx in recent_transactions %}
+                {% set cat_meta = CATEGORY_META.get(tx.category, CATEGORY_META['Others']) %}
+                {% set pay_icon = PAYMENT_ICONS.get(tx.payment_method, 'credit-card') %}
+                <tr>
+                    <td>
+                        <div class="tx-cell">
+                            <span class="tx-icon" style="background: {{ cat_meta.bg }}; color: {{ cat_meta.text }};">
+                                <i data-lucide="{{ cat_meta.icon }}"></i>
+                            </span>
+                            <div class="tx-details">
+                                <span class="tx-title">{{ tx.title }}</span>
+                                {% if tx.notes %}
+                                <span class="tx-note">{{ tx.notes }}</span>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </td>
+                    <td>
+                        <span class="category-badge" style="background: {{ cat_meta.bg }}; color: {{ cat_meta.text }};">
+                            {{ tx.category }}
+                        </span>
+                    </td>
+                    <td class="cell-muted">{{ tx.date | pretty_date }}</td>
+                    <td>
+                        <span class="payment-pill">
+                            <i data-lucide="{{ pay_icon }}"></i>
+                            {{ tx.payment_method }}
+                        </span>
+                    </td>
+                    <td class="text-right">
+                        <span class="amount-expense">-{{ tx.amount | inr }}</span>
+                    </td>
+                    <td class="text-right">
+                        <div class="row-actions">
+                            <button type="button"
+                                    class="action-btn action-edit"
+                                    title="Edit expense"
+                                    aria-label="Edit {{ tx.title }}"
+                                    data-edit-id="{{ tx.id }}">
+                                <i data-lucide="pencil"></i>
+                            </button>
+                            <button type="button"
+                                    class="action-btn action-delete"
+                                    title="Delete expense"
+                                    aria-label="Delete {{ tx.title }}"
+                                    data-delete-id="{{ tx.id }}"
+                                    data-delete-title="{{ tx.title }}"
+                                    data-delete-amount="{{ tx.amount | inr }}">
+                                <i data-lucide="trash-2"></i>
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <span class="empty-state-icon">
+            <i data-lucide="inbox"></i>
+        </span>
+        <h3>No transactions yet</h3>
+        <p>Start tracking your spending by adding your first expense.</p>
+        <a href="{{ url_for('add_expense') }}" class="btn btn-primary">
+            <i data-lucide="plus"></i>
+            <span>Add First Expense</span>
+        </a>
+    </div>
+    {% endif %}
+</section>
+
+<!-- Edit Monthly Budget Modal -->
+<div class="modal-overlay" id="budgetModal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="budgetModalTitle">
+    <div class="modal-card modal-card-sm">
+        <div class="modal-header">
+            <div class="modal-title-group">
+                <span class="modal-icon modal-icon-green">
+                    <i data-lucide="target"></i>
+                </span>
+                <div>
+                    <h2 id="budgetModalTitle">Set Monthly Budget</h2>
+                    <p>Track how well you stay within target</p>
+                </div>
+            </div>
+            <button type="button" class="icon-btn" data-close-modal="budgetModal" aria-label="Close modal">
+                <i data-lucide="x"></i>
+            </button>
+        </div>
+
+        <form action="{{ url_for('update_budget') }}" method="POST" novalidate>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="monthlyBudgetInput" class="form-label">Monthly Budget Amount (₹) <span class="required">*</span></label>
+                    <div class="input-with-prefix">
+                        <span class="input-prefix">₹</span>
+                        <input type="number"
+                               id="monthlyBudgetInput"
+                               name="monthly_budget"
+                               class="form-input"
+                               step="1"
+                               min="1"
+                               value="{{ '%.0f' % monthly_budget }}"
+                               required>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-close-modal="budgetModal">Cancel</button>
+                <button type="submit" class="btn btn-success">
+                    <i data-lucide="check"></i>
+                    <span>Update Budget</span>
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Initial Chart Data injected safely as JSON -->
+<script id="initialChartData" type="application/json">{{ chart_data | tojson }}</script>
+{% endblock %}

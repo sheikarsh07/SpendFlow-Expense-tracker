@@ -1,0 +1,17 @@
+# Python cache and virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# Local SQLite database (persisted via Docker volume)
+data/
+*.db
+
+# Git & editor metadata
+.git/
+.gitignore
+.vscode/
+.idea/
+*.md

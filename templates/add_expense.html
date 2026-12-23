@@ -1,0 +1,195 @@
+{% extends "base.html" %}
+
+{% block title %}{{ 'Edit Expense' if is_edit else 'Add Expense' }} — SpendFlow Expense Tracker{% endblock %}
+{% block page_title %}{{ 'Edit Expense' if is_edit else 'Add New Expense' }}{% endblock %}
+{% block page_subtitle %}{{ 'Modify the details of your recorded transaction' if is_edit else 'Log a new transaction with category and payment details' }}{% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('transactions') }}" class="btn btn-secondary btn-sm">
+    <i data-lucide="arrow-left"></i>
+    <span>Back to Transactions</span>
+</a>
+{% endblock %}
+
+{% block content %}
+<div class="form-page-grid">
+    <!-- Left Column: Main Expense Form -->
+    <section class="card form-card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">Expense Details</h2>
+                <p class="card-subtitle">Fields marked with <span class="required">*</span> are required</p>
+            </div>
+        </div>
+
+        <form id="expenseForm"
+              method="POST"
+              action="{{ url_for('edit_expense', expense_id=expense_id) if is_edit else url_for('add_expense') }}"
+              novalidate>
+            <div class="form-alert" id="pageFormAlert" hidden></div>
+
+            <div class="form-group">
+                <label for="title" class="form-label">Expense Title <span class="required">*</span></label>
+                <input type="text"
+                       id="title"
+                       name="title"
+                       class="form-input form-input-lg"
+                       value="{{ form_data.title }}"
+                       maxlength="100"
+                       required
+                       placeholder="e.g., College Canteen Lunch, Metro Pass, Book">
+                <span class="field-error" id="titleError"></span>
+            </div>
+
+            <div class="form-row-2">
+                <div class="form-group">
+                    <label for="amount" class="form-label">Amount in Rupees (₹) <span class="required">*</span></label>
+                    <div class="input-with-prefix">
+                        <span class="input-prefix">₹</span>
+                        <input type="number"
+                               id="amount"
+                               name="amount"
+                               class="form-input form-input-lg"
+                               value="{{ form_data.amount }}"
+                               step="0.01"
+                               min="0.01"
+                               required
+                               placeholder="0.00">
+                    </div>
+                    <span class="field-error" id="amountError"></span>
+                </div>
+
+                <div class="form-group">
+                    <label for="date" class="form-label">Date <span class="required">*</span></label>
+                    <input type="date"
+                           id="date"
+                           name="date"
+                           class="form-input form-input-lg"
+                           value="{{ form_data.date }}"
+                           required>
+                    <span class="field-error" id="dateError"></span>
+                </div>
+            </div>
+
+            <!-- Interactive Category Chips -->
+            <div class="form-group">
+                <label class="form-label" for="category">Category <span class="required">*</span></label>
+                <input type="hidden" id="category" name="category" value="{{ form_data.category }}">
+                <div class="category-picker" role="radiogroup" aria-label="Select expense category">
+                    {% for cat in CATEGORIES %}
+                    {% set meta = CATEGORY_META[cat] %}
+                    <button type="button"
+                            class="category-chip {% if form_data.category == cat %}selected{% endif %}"
+                            data-category-choice="{{ cat }}"
+                            role="radio"
+                            aria-checked="{{ 'true' if form_data.category == cat else 'false' }}">
+                        <span class="chip-icon" style="background: {{ meta.bg }}; color: {{ meta.text }};">
+                            <i data-lucide="{{ meta.icon }}"></i>
+                        </span>
+                        <span>{{ cat }}</span>
+                    </button>
+                    {% endfor %}
+                </div>
+                <span class="field-error" id="categoryError"></span>
+            </div>
+
+            <!-- Payment Method -->
+            <div class="form-group">
+                <label for="payment_method" class="form-label">Payment Method <span class="required">*</span></label>
+                <div class="payment-picker">
+                    {% for method in PAYMENT_METHODS %}
+                    <label class="payment-radio {% if form_data.payment_method == method %}selected{% endif %}">
+                        <input type="radio"
+                               name="payment_method"
+                               value="{{ method }}"
+                               {% if form_data.payment_method == method %}checked{% endif %}
+                               required>
+                        <i data-lucide="{{ PAYMENT_ICONS.get(method, 'credit-card') }}"></i>
+                        <span>{{ method }}</span>
+                    </label>
+                    {% endfor %}
+                </div>
+                <span class="field-error" id="paymentError"></span>
+            </div>
+
+            <!-- Optional Notes -->
+            <div class="form-group">
+                <div class="label-with-counter">
+                    <label for="notes" class="form-label">Notes <span class="optional">(optional)</span></label>
+                    <span class="char-counter" id="notesCounter">{{ (form_data.notes or '') | length }}/300</span>
+                </div>
+                <textarea id="notes"
+                          name="notes"
+                          class="form-textarea"
+                          rows="3"
+                          maxlength="300"
+                          placeholder="Add context such as merchant name, bill number, or reason...">{{ form_data.notes }}</textarea>
+            </div>
+
+            <div class="form-actions">
+                <a href="{{ url_for('transactions') }}" class="btn btn-secondary">Cancel</a>
+                <button type="submit" class="btn btn-primary btn-lg">
+                    <i data-lucide="{{ 'save' if is_edit else 'plus-circle' }}"></i>
+                    <span>{{ 'Save Changes' if is_edit else 'Add Expense' }}</span>
+                </button>
+            </div>
+        </form>
+    </section>
+
+    <!-- Right Column: Live Preview & Quick Tips -->
+    <aside class="preview-column">
+        <div class="card preview-card">
+            <div class="preview-header">
+                <span class="subtle-pill">
+                    <i data-lucide="eye"></i>
+                    Live Preview
+                </span>
+            </div>
+
+            <div class="preview-tx">
+                <span class="preview-tx-icon" id="previewIconWrap">
+                    <i data-lucide="utensils" id="previewIcon"></i>
+                </span>
+                <div class="preview-tx-body">
+                    <h3 id="previewTitle">{{ form_data.title or 'Expense Title' }}</h3>
+                    <p id="previewMeta">{{ form_data.category }} &bull; {{ form_data.payment_method }}</p>
+                </div>
+                <div class="preview-tx-amount text-expense" id="previewAmount">
+                    -{{ (form_data.amount | inr) if form_data.amount else '₹0' }}
+                </div>
+            </div>
+
+            <div class="preview-details">
+                <div class="preview-detail-row">
+                    <span>Date</span>
+                    <strong id="previewDate">{{ form_data.date | pretty_date }}</strong>
+                </div>
+                <div class="preview-detail-row">
+                    <span>Category</span>
+                    <strong id="previewCategory">{{ form_data.category }}</strong>
+                </div>
+                <div class="preview-detail-row">
+                    <span>Payment</span>
+                    <strong id="previewPayment">{{ form_data.payment_method }}</strong>
+                </div>
+                <div class="preview-detail-row preview-detail-notes">
+                    <span>Notes</span>
+                    <p id="previewNotes">{{ form_data.notes or 'No notes added.' }}</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="card tips-card">
+            <h3>
+                <i data-lucide="lightbulb"></i>
+                Smart Tracking Tips
+            </h3>
+            <ul>
+                <li>Use clear titles like <em>"Metro Card Recharge"</em> for easier searching later.</li>
+                <li>Double-check the payment method to track UPI vs. card spending habits.</li>
+                <li>Record expenses daily to keep your monthly budget progress accurate.</li>
+            </ul>
+        </div>
+    </aside>
+</div>
+{% endblock %}
