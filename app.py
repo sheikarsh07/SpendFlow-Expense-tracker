@@ -34,8 +34,12 @@ from database import (
 )
 
 app = Flask(__name__)
-app.config["SECRET_KEY"] = "expense-tracker-placement-project-secret-key"
+import os
 
+app.config["SECRET_KEY"] = os.environ.get(
+    "SECRET_KEY",
+    "development-only-change-this"
+)
 # Color and icon metadata used consistently across templates and charts
 CATEGORY_META = {
     "Food": {"color": "#f97316", "bg": "#fff7ed", "text": "#c2410c", "icon": "utensils"},
@@ -691,4 +695,4 @@ def export_csv():
 
 if __name__ == "__main__":
     # Runs Flask's development server accessible both locally and inside Docker
-    app.run(host="0.0.0.0", port=5000, debug=True)
+    app.run(host="0.0.0.0", port=5000, debug=False)
